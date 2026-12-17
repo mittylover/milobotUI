@@ -159,11 +159,13 @@ int main(int argc, char** argv) {
     }
 
     bool notify_demo = false;
+    bool clean_demo = false;
     bool measure_only = false;
     bool kb_test = false;
     bool drag_wm = false, drag_kb = false;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--measure")) measure_only = true;
+        if (!strcmp(argv[i], "--clean"))   clean_demo = true;
         if (!strcmp(argv[i], "--notify"))  notify_demo = true;
         if (!strcmp(argv[i], "--kb-test")) kb_test = true;
         if (!strcmp(argv[i], "--drag-wm")) drag_wm = true;
@@ -209,6 +211,7 @@ int main(int argc, char** argv) {
     st.tab = tab;
     st.sub = sub;
 
+    if (clean_demo) menu::set_clean_ui(true);
     menu::declare_vars();
     // Give the screenshot the same option state as the reference images.
     auto seti = [](const char* n, int v) { int id = var_find(n); if (id >= 0) var_set_int(id, v); };
@@ -225,6 +228,12 @@ int main(int argc, char** argv) {
     seti("triggerbot.key", VK_XBUTTON1);
 
     if (kb_test) {
+        if (menu::clean_ui()) {
+            // Clean mode intentionally exposes no feature pages, so there are
+            // no feature keybinds to exercise.
+            printf("keybind test: skipped (clean UI)\n");
+            return 0;
+        }
         // The menu is closed for the whole test: keybinds have to be resolved
         // by menu_tick(), not by the menu's draw pass.
         st.menu_open = false;

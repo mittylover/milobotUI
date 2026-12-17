@@ -231,7 +231,8 @@ void overlays_draw(ImDrawList* dl, float dt) {
     }
 
     // -------------------------------------------------------------- keybinds
-    float kb_target = (s.keybind_list ? 1.f : 0.f) * menu_hide;
+    // The clean UI has no feature pages, so there are no feature binds to list.
+    float kb_target = ((!clean_ui() && s.keybind_list) ? 1.f : 0.f) * menu_hide;
     d = kb_target - g_kb_anim.cur;
     if (d < 0.0005f && d > -0.0005f) g_kb_anim.cur = kb_target;
     else g_kb_anim.cur += d * (1.f - expf(-rate * dt));
@@ -243,7 +244,7 @@ void overlays_draw(ImDrawList* dl, float dt) {
     static KbRow rows[64];
     static char seen[64][40];
     int n = 0;
-    for (int t = 0; t < 3 && n < 63; ++t) {
+    for (int t = 0; t < 3 && n < 63 && !clean_ui(); ++t) {
         const MPage* pages = kTops[t].pages;
         for (int pi = 0; pi < kTops[t].npages && n < 63; ++pi) {
             const MPage& p = pages[pi];

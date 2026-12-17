@@ -19,6 +19,7 @@ render harness for pixel-diffing.
 | Drawing | ImGui 1.91.5 (vendored) for draw lists + input; every pixel drawn by hand |
 | Font | Segoe UI 12 px embedded in `src/font_data.hpp`, rasterised by vendored FreeType 2.13.3 in monochrome mode |
 | Views | `default` (horizontal sub-tabs) and `nested` (tree sidebar), switchable live |
+| Variants | full UI plus a clean settings-only build (settings tab is always present) |
 | Colours | 98 named slots, all editable at runtime, built-in orange / crimson themes |
 | Presets | UI appearance presets + full behaviour configs, saved as plain-text INI |
 | Motion | Frame-rate independent exponential smoothing; optional reduce-motion |
@@ -60,8 +61,10 @@ Outputs:
 
 * `build/milobot.dll` — injectable overlay DLL (~3.1 MB, static CRT, no runtime
   DLL dependencies beyond Windows system libraries)
+* `build/milobot_clean.dll` — the clean settings-only overlay
 * `build/milobot_preview.exe` — standalone preview window using the same UI
   code, with no hooks or injection
+* `build/milobot_preview_clean.exe` — clean settings-only preview
 
 CMake options:
 
@@ -71,9 +74,39 @@ CMake options:
 | `MB_WITH_DX9` | `ON` | Hook Direct3D 9 `EndScene` |
 | `MB_WITH_GL` | `ON` | Hook OpenGL swap buffers |
 | `MB_BUILD_PREVIEW` | `ON` | Build `milobot_preview.exe` |
+| `MB_BUILD_CLEAN` | `ON` | Also build `milobot_clean.dll` / `milobot_preview_clean.exe` |
 | `MB_BUILD_HARNESS` | `OFF` | Build the head-less test harness |
 
 Build outputs are ignored by git; build them locally.
+
+---
+
+## Full and clean UI
+
+The project builds two variants from the same source:
+
+* **full** — combat, visuals, misc, players, settings and search.
+* **clean** — only the **settings** tab. It is the drop-in menu shell for a
+  cheat that supplies its own feature tabs later.
+
+The settings tab is **always present in both variants**. Clean mode hides the
+feature tabs, their sidebar entries and the header search box; it does not
+remove the settings pages, colour editor, presets, configuration list or
+overlays.
+
+![clean](docs/preview-clean.png)
+![clean nested](docs/preview-clean-nested.png)
+
+Clean mode is selected at compile time with `-DMB_CLEAN_UI=1` (the
+`milobot_clean` targets do this) and can also be toggled at runtime:
+
+```cpp
+mb::set_clean_ui(true);    // settings-only shell
+mb::set_clean_ui(false);   // expose the full built-in tabs again
+bool clean = mb::clean_ui();
+```
+
+The preview accepts `--clean` without needing a separate executable.
 
 ---
 
@@ -287,6 +320,7 @@ hooks, no injection, no game. It is the fastest way to look at a change.
 ```bat
 build\milobot_preview.exe
 build\milobot_preview.exe --nested
+build\milobot_preview.exe --clean                       :: settings-only shell
 build\milobot_preview.exe --tab 4                       :: 4 = settings
 build\milobot_preview.exe --style crimson
 build\milobot_preview.exe --shot out.bmp --frames 180   :: capture and exit
@@ -296,6 +330,7 @@ build\milobot_preview.exe --shot out.bmp --frames 180   :: capture and exit
 |---|---|
 | `--w N --h N` | window size (default 1280×800) |
 | `--nested` | start in the nested UI style |
+| `--clean` | settings-only clean UI |
 | `--tab N --sub N` | start on a specific page |
 | `--style orange\|crimson` | colour theme |
 | `--font N` | UI font size in design pixels |

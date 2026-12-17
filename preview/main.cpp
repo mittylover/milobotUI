@@ -204,6 +204,7 @@ static void usage() {
     printf("milobot preview\n"
            "  --w N --h N           window size (default 1280x800)\n"
            "  --nested              start in the nested UI style\n"
+           "  --clean               settings-only clean UI\n"
            "  --tab N --sub N       start on a specific page\n"
            "  --style orange|crimson  colour preset\n"
            "  --scale F             ui scale\n"
@@ -251,12 +252,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     float mw = 0.f, mh = 0.f;
     const char* palette = nullptr;
     const char* name = nullptr;
-    bool nested = false, borderless = false;
+    bool nested = false, borderless = false, clean = false;
 
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--w") && i + 1 < argc) g_w = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--h") && i + 1 < argc) g_h = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--nested")) nested = true;
+        else if (!strcmp(argv[i], "--clean")) clean = true;
         else if (!strcmp(argv[i], "--borderless")) borderless = true;
         else if (!strcmp(argv[i], "--tab") && i + 1 < argc) start_tab = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--sub") && i + 1 < argc) start_sub = atoi(argv[++i]);
@@ -298,6 +300,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     mb::menu::declare_vars();
     mb::game_name(mb::settings().game_name, sizeof(mb::settings().game_name));
     if (palette) mb::palette_apply(palette);
+    if (clean) mb::set_clean_ui(true);
     if (name) mb::str_copy(mb::settings().ui_name, mb::kMaxNameLen, name);
     if (font_size > 0.f) mb::settings().font_size = font_size;
     if (mw > 0.f) { mb::settings().menu_w = mw; mb::settings().menu_h = mh; }

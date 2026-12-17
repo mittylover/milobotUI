@@ -47,6 +47,9 @@ bool Install() {
     return any;
 }
 
+bool clean_ui() { return menu::clean_ui(); }
+void set_clean_ui(bool enabled) { menu::set_clean_ui(enabled); }
+
 void Uninstall() {
     if (!g_installed) return;
 

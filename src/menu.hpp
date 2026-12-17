@@ -29,5 +29,11 @@ void refresh_config_list();
 
 const char* search_text();
 
+// Clean mode exposes only the settings tab (theme / ui settings and settings)
+// and hides the feature tabs, sidebar groups and search box. The settings tab
+// is always present in both full and clean modes.
+bool clean_ui();
+void set_clean_ui(bool enabled);
+
 } // namespace menu
 } // namespace mb

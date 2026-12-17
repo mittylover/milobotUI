@@ -36,6 +36,7 @@ option(MB_WITH_DX9        "Hook Direct3D 9 EndScene"     ON)
 option(MB_WITH_GL         "Hook OpenGL swap buffers"     ON)
 option(MB_BUILD_HARNESS   "Build the head-less render harness (dev only)" OFF)
 option(MB_BUILD_PREVIEW   "Build the standalone preview window (no injection)" ON)
+option(MB_BUILD_CLEAN     "Also build the settings-only clean UI DLL and preview" ON)
 
 # ---------------------------------------------------------------------------
 #  ImGui (vendored)
@@ -87,7 +88,12 @@ add_library(imgui STATIC
     ${IMGUI_DIR}/imgui_widgets.cpp
     ${FREETYPE_DIR}/imgui_freetype.cpp
 )
-target_include_directories(imgui PUBLIC ${IMGUI_DIR} ${FREETYPE_DIR} ${FREETYPE_DIR}/include)
+target_include_directories(imgui PUBLIC
+    ${IMGUI_DIR}
+    ${IMGUI_DIR}/backends
+    ${FREETYPE_DIR}
+    ${FREETYPE_DIR}/include
+)
 target_link_libraries(imgui PUBLIC freetype)
 set_target_properties(imgui PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -111,7 +117,7 @@ target_compile_definitions(imgui_backends PRIVATE
 # ---------------------------------------------------------------------------
 #  milobot
 # ---------------------------------------------------------------------------
-add_library(milobot SHARED
+set(MILOBOT_CORE_SOURCES
     src/config.cpp
     src/dllmain.cpp
     src/fonts.cpp
@@ -125,87 +131,109 @@ add_library(milobot SHARED
     src/theme.cpp
     src/widgets.cpp
 )
-
 if(MB_WITH_DX11)
-    target_sources(milobot PRIVATE src/dx11.cpp)
+    list(APPEND MILOBOT_CORE_SOURCES src/dx11.cpp)
 endif()
 if(MB_WITH_DX9)
-    target_sources(milobot PRIVATE src/dx9.cpp)
+    list(APPEND MILOBOT_CORE_SOURCES src/dx9.cpp)
 endif()
 if(MB_WITH_GL)
-    target_sources(milobot PRIVATE src/gl.cpp)
+    list(APPEND MILOBOT_CORE_SOURCES src/gl.cpp)
 endif()
 
-target_include_directories(milobot PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-)
-# Public API header only
-target_include_directories(milobot PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+function(add_milobot_dll target output_name clean)
+    add_library(${target} SHARED ${MILOBOT_CORE_SOURCES})
+    target_include_directories(${target} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    # Public API header only
+    target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-target_link_libraries(milobot PRIVATE
-    imgui
-    imgui_backends
-    d3d11 dxgi d3dcompiler
-    d3d9
-    opengl32
-    dwmapi
-    gdi32 user32 shell32 ole32 imm32 imagehlp uuid version
-)
+    target_link_libraries(${target} PRIVATE
+        imgui
+        imgui_backends
+        d3d11 dxgi d3dcompiler
+        d3d9
+        opengl32
+        dwmapi
+        gdi32 user32 shell32 ole32 imm32 imagehlp uuid version
+    )
 
-if(MB_WITH_DX11)
-    target_compile_definitions(milobot PRIVATE MB_WITH_DX11)
-endif()
-if(MB_WITH_DX9)
-    target_compile_definitions(milobot PRIVATE MB_WITH_DX9)
-endif()
-if(MB_WITH_GL)
-    target_compile_definitions(milobot PRIVATE MB_WITH_GL)
-endif()
+    if(MB_WITH_DX11)
+        target_compile_definitions(${target} PRIVATE MB_WITH_DX11)
+    endif()
+    if(MB_WITH_DX9)
+        target_compile_definitions(${target} PRIVATE MB_WITH_DX9)
+    endif()
+    if(MB_WITH_GL)
+        target_compile_definitions(${target} PRIVATE MB_WITH_GL)
+    endif()
+    if(clean)
+        target_compile_definitions(${target} PRIVATE MB_CLEAN_UI=1)
+    endif()
 
-set_target_properties(milobot PROPERTIES
-    OUTPUT_NAME "milobot"
-    PREFIX ""
-)
+    set_target_properties(${target} PROPERTIES
+        OUTPUT_NAME "${output_name}"
+        PREFIX ""
+    )
 
-if(MSVC)
-    target_compile_options(milobot PRIVATE /O2 /GS- /Gy /Gw /permissive-)
-    target_compile_options(imgui PRIVATE /O2)
-    # Fully static CRT so the DLL can be dropped into any process.
-    set_property(TARGET milobot imgui imgui_backends PROPERTY
-                 MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-    target_link_options(milobot PRIVATE /INCREMENTAL:NO)
-else()
-    target_compile_options(milobot PRIVATE -O2 -fno-exceptions -fno-rtti -fms-extensions)
-    target_link_options(milobot PRIVATE -static -Wl,--no-undefined)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /O2 /GS- /Gy /Gw /permissive-)
+        # Fully static CRT so the DLL can be dropped into any process.
+        set_property(TARGET ${target} imgui imgui_backends PROPERTY
+                     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_link_options(${target} PRIVATE /INCREMENTAL:NO)
+    else()
+        target_compile_options(${target} PRIVATE -O2 -fno-exceptions -fno-rtti -fms-extensions)
+        target_link_options(${target} PRIVATE -static -Wl,--no-undefined)
+    endif()
+endfunction()
+
+add_milobot_dll(milobot milobot FALSE)
+if(MB_BUILD_CLEAN)
+    # Clean version: settings tab only (theme / ui settings and settings).
+    add_milobot_dll(milobot_clean milobot_clean TRUE)
 endif()
 
 # ---------------------------------------------------------------------------
 #  Standalone preview window: same UI, no injection, no hooks
 # ---------------------------------------------------------------------------
-if(MB_BUILD_PREVIEW)
-    add_executable(milobot_preview WIN32
-        preview/main.cpp
-        src/config.cpp src/fonts.cpp src/menu.cpp src/menu_data.cpp
-        src/overlay.cpp src/overlays.cpp src/text.cpp src/theme.cpp src/widgets.cpp
-    )
-    target_include_directories(milobot_preview PRIVATE
+set(MILOBOT_PREVIEW_SOURCES
+    preview/main.cpp
+    src/config.cpp src/fonts.cpp src/menu.cpp src/menu_data.cpp
+    src/overlay.cpp src/overlays.cpp src/text.cpp src/theme.cpp src/widgets.cpp
+)
+
+function(add_milobot_preview target output_name clean)
+    add_executable(${target} WIN32 ${MILOBOT_PREVIEW_SOURCES})
+    target_include_directories(${target} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src
     )
-    target_link_libraries(milobot_preview PRIVATE
+    target_link_libraries(${target} PRIVATE
         imgui imgui_backends
         d3d11 dxgi d3dcompiler dwmapi
         gdi32 user32 shell32 ole32 imm32 uuid version
     )
-    target_compile_definitions(milobot_preview PRIVATE MB_PREVIEW_HOST=1)
-    set_target_properties(milobot_preview PROPERTIES OUTPUT_NAME "milobot_preview")
+    target_compile_definitions(${target} PRIVATE MB_PREVIEW_HOST=1)
+    if(clean)
+        target_compile_definitions(${target} PRIVATE MB_CLEAN_UI=1)
+    endif()
+    set_target_properties(${target} PROPERTIES OUTPUT_NAME "${output_name}")
     if(MSVC)
-        set_property(TARGET milobot_preview PROPERTY
+        set_property(TARGET ${target} PROPERTY
                      MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     else()
-        target_compile_options(milobot_preview PRIVATE -O2 -fno-exceptions -fno-rtti -fms-extensions)
-        target_link_options(milobot_preview PRIVATE -static -mwindows)
+        target_compile_options(${target} PRIVATE -O2 -fno-exceptions -fno-rtti -fms-extensions)
+        target_link_options(${target} PRIVATE -static -mwindows)
+    endif()
+endfunction()
+
+if(MB_BUILD_PREVIEW)
+    add_milobot_preview(milobot_preview milobot_preview FALSE)
+    if(MB_BUILD_CLEAN)
+        add_milobot_preview(milobot_preview_clean milobot_preview_clean TRUE)
     endif()
 endif()
 

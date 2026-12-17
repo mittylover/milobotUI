@@ -33,6 +33,11 @@ static float  g_open_anim   = 1.f;
 static float  g_scroll[8]   = { 0.f };
 static float  g_content_h[8] = { 0.f };
 static char   g_search[64]  = { 0 };
+#ifdef MB_CLEAN_UI
+static bool   g_clean_ui    = true;
+#else
+static bool   g_clean_ui    = false;
+#endif
 // Stable backing for settings combos (the popup writes to them a frame later).
 static int    g_slot_style = 0;
 static int    g_slot_corner = 0;
@@ -72,6 +77,23 @@ enum {
 
 float open_anim() { return g_open_anim; }
 const char* search_text() { return g_search; }
+
+bool clean_ui() { return g_clean_ui; }
+void set_clean_ui(bool enabled) {
+    if (g_clean_ui == enabled) return;
+    g_clean_ui = enabled;
+    if (enabled) {
+        State& st = state_mut();
+        st.tab = TOP_Settings;
+        if (st.sub < 0 || st.sub > 1) st.sub = 0;
+    }
+    for (int i = 0; i < 8; ++i) { g_scroll[i] = 0.f; g_content_h[i] = 0.f; }
+}
+
+// Visible top-tab slots. In full mode slots map to combat, visuals, misc,
+// players and settings; in clean mode the only slot is always settings.
+static int nav_tab_count() { return g_clean_ui ? 1 : 5; }
+static int nav_tab_id(int slot) { return g_clean_ui ? TOP_Settings : slot; }
 
 // ---------------------------------------------------------------------------
 //  Height model (must match the Ui row implementations exactly)
@@ -185,9 +207,9 @@ static void draw_item(Ui& u, const MItem& it, ImGuiID base, int id_index, bool f
 // Width of the top tab strip (used to reserve room for the header brand).
 static float top_tabs_width() {
     const float pad_x = S(design::kTopTabPadX);
-    const int n = 5;                          // combat visuals misc players settings
+    const int n = nav_tab_count();
     float total = 0.f;
-    for (int i = 0; i < n; ++i) total += text_width(kTops[i].name) + pad_x * 2.f;
+    for (int i = 0; i < n; ++i) total += text_width(kTops[nav_tab_id(i)].name) + pad_x * 2.f;
     return total + S(design::kTopTabGap) * (float)(n - 1);
 }
 
@@ -197,15 +219,22 @@ static void draw_top_tabs(ImDrawList* dl, float dt, float alpha, Ui& u,
     ImFont* f = font_regular();
     const float pad_x = S(design::kTopTabPadX);
     const float gap   = S(design::kTopTabGap);
-    const int n = 5;                          // combat visuals misc players settings
+    const int n = nav_tab_count();
     float widths[8];
     float total = 0.f;
-    for (int i = 0; i < n; ++i) { widths[i] = text_width(kTops[i].name) + pad_x * 2.f; total += widths[i]; }
+    for (int i = 0; i < n; ++i) {
+        widths[i] = text_width(kTops[nav_tab_id(i)].name) + pad_x * 2.f;
+        total += widths[i];
+    }
     total += gap * (float)(n - 1);
 
     float xs[8];
     float cx = x1 - total;
     for (int i = 0; i < n; ++i) { xs[i] = cx; cx += widths[i] + gap; }
+
+    int active_slot = -1;
+    for (int i = 0; i < n; ++i)
+        if (nav_tab_id(i) == active) active_slot = i;
 
     const float bar_h = S(2.f);
     const float bx0 = xs[0], bx1 = xs[n - 1] + widths[n - 1];
@@ -219,9 +248,13 @@ static void draw_top_tabs(ImDrawList* dl, float dt, float alpha, Ui& u,
         float d = want - s.v[0];
         if (d > 0.0005f || d < -0.0005f) s.v[0] += d * (1.f - expf(-20.f * dt));
         else s.v[0] = want;
-        if (hh.clicked) { state_mut().tab = i; state_mut().sub = 0; g_scroll[0] = g_scroll[1] = 0.f; }
+        if (hh.clicked) {
+            state_mut().tab = nav_tab_id(i);
+            state_mut().sub = 0;
+            g_scroll[0] = g_scroll[1] = 0.f;
+        }
         if (s.v[0] > hover) hover = s.v[0];
-        if (i == active) continue;
+        if (i == active_slot) continue;
         if (s.v[0] > 0.01f)
             fill_rect(dl, ImVec2(a.x, a.y + bar_h), b,
                       with_alpha(col(C_TabBgActive, alpha), s.v[0] * 0.6f), 0.f);
@@ -230,8 +263,8 @@ static void draw_top_tabs(ImDrawList* dl, float dt, float alpha, Ui& u,
 
     // The selected tab is filled from under the indicator down to the header
     // rule, so it merges with the strip below.
-    if (active >= 0 && active < n) {
-        ImVec2 a(xs[active], top), b(xs[active] + widths[active], bottom);
+    if (active_slot >= 0 && active_slot < n) {
+        ImVec2 a(xs[active_slot], top), b(xs[active_slot] + widths[active_slot], bottom);
         dl->AddRectFilled(ImVec2(a.x + S(2.f), a.y + bar_h), ImVec2(b.x - S(2.f), b.y),
                           col(C_TabBgActive, alpha), S(1.f), ImDrawFlags_RoundCornersTop);
         ImU32 edge = col_u32(22.f / 255.f, 22.f / 255.f, 23.f / 255.f, alpha);
@@ -240,11 +273,12 @@ static void draw_top_tabs(ImDrawList* dl, float dt, float alpha, Ui& u,
     }
 
     for (int i = 0; i < n; ++i) {
-        bool act = (i == active);
+        bool act = (i == active_slot);
         ImVec2 a(xs[i], top), b(xs[i] + widths[i], bottom);
         ImU32 tc = act ? col(C_TabTextActive, alpha)
                        : colmix(C_TabText, C_TabTextHover, state(ID_TAB + i).v[0], alpha);
-        draw_text_aligned(dl, ImVec2(a.x, snapf(top + S(2.f))), widths[i], kTops[i].name, tc, TA_Center);
+        draw_text_aligned(dl, ImVec2(a.x, snapf(top + S(2.f))), widths[i],
+                          kTops[nav_tab_id(i)].name, tc, TA_Center);
     }
 
     // Stored as an offset from the strip's right edge: the window can be
@@ -252,7 +286,11 @@ static void draw_top_tabs(ImDrawList* dl, float dt, float alpha, Ui& u,
     static float shown_dx = 0.f, shown_w = 0.f, shown_a = 0.f, init = 0.f;
     float want_dx = xs[0] - x1, want_w = widths[0];
     float want_a = 0.f;
-    if (active >= 0 && active < n) { want_dx = xs[active] - x1; want_w = widths[active]; want_a = 1.f; }
+    if (active_slot >= 0 && active_slot < n) {
+        want_dx = xs[active_slot] - x1;
+        want_w = widths[active_slot];
+        want_a = 1.f;
+    }
     if (init == 0.f) { init = 1.f; shown_dx = want_dx; shown_w = want_w; }
     shown_dx += (want_dx - shown_dx) * (1.f - expf(-26.f * dt));
     shown_w += (want_w - shown_w) * (1.f - expf(-26.f * dt));
@@ -397,18 +435,23 @@ struct SideEntry { bool header; const char* label; int top; int sub; };
 
 static int sidebar_entries(SideEntry* out) {
     int n = 0;
-    for (int t = 0; t < 3; ++t) {
-        out[n++] = SideEntry{ true, kTops[t].name, t, -1 };
-        for (int p = 0; p < kTops[t].npages; ++p)
-            out[n++] = SideEntry{ false, kTops[t].pages[p].name, t, p };
+    if (!g_clean_ui) {
+        for (int t = 0; t < 3; ++t) {
+            out[n++] = SideEntry{ true, kTops[t].name, t, -1 };
+            for (int p = 0; p < kTops[t].npages; ++p)
+                out[n++] = SideEntry{ false, kTops[t].pages[p].name, t, p };
+        }
+        out[n++] = SideEntry{ true,  "players",  TOP_Players, -1 };
+        out[n++] = SideEntry{ false, "player list", TOP_Players, 0 };
     }
-    out[n++] = SideEntry{ true,  "players",  TOP_Players, -1 };
-    out[n++] = SideEntry{ false, "player list", TOP_Players, 0 };
+    // Settings is always present, including the clean UI.
     out[n++] = SideEntry{ true,  "settings", TOP_Settings, -1 };
     out[n++] = SideEntry{ false, "theme / ui settings", TOP_Settings, 0 };
     out[n++] = SideEntry{ false, "settings", TOP_Settings, 1 };
-    out[n++] = SideEntry{ true,  "search", TOP_Search, -1 };
-    out[n++] = SideEntry{ false, "search settings", TOP_Search, 0 };
+    if (!g_clean_ui) {
+        out[n++] = SideEntry{ true,  "search", TOP_Search, -1 };
+        out[n++] = SideEntry{ false, "search settings", TOP_Search, 0 };
+    }
     return n;
 }
 
@@ -1165,6 +1208,10 @@ void menu_draw(ImDrawList* dl, float dt) {
     ImGuiIO& io = ImGui::GetIO();
     Settings& s = settings();
     State& st = state_mut();
+    if (g_clean_ui) {
+        if (st.tab != TOP_Settings) { st.tab = TOP_Settings; st.sub = 0; }
+        if (st.sub < 0 || st.sub > 1) st.sub = 0;
+    }
     ImFont* f = font_regular();
     if (!f) return;
 
@@ -1218,11 +1265,17 @@ void menu_draw(ImDrawList* dl, float dt) {
         const float s1x = w1.x - S(8.f);
         const float s0x = s1x - sw;
         const float s0y = w0.y + floorf((hdr_h - sh) * 0.5f);
+        const bool show_search = !g_clean_ui;
+        const float tabs_right = show_search ? (s0x - S(9.f)) : (s1x - S(1.f));
 
         // The drag strip stops short of the tab buttons and the search box, or
         // it would claim the press and they would never see a click.
-        const float tabs_x_drag = nested ? s0x : (s0x - S(13.f) - top_tabs_width());
-        const float drag_right = nested ? s0x - S(4.f) : tabs_x_drag - S(2.f);
+        const float tabs_x_drag = nested
+                                      ? (show_search ? s0x : (s1x - S(1.f)))
+                                      : (tabs_right - S(4.f) - top_tabs_width());
+        const float drag_right = nested
+                                     ? (show_search ? (s0x - S(4.f)) : (s1x - S(1.f)))
+                                     : (tabs_x_drag - S(2.f));
         Hit drag = hit(ID_DRAG, ImVec2(w0.x + S(1.f), w0.y + S(1.f)),
                        ImVec2(maxf(drag_right, w0.x + S(60.f)), w0.y + hdr_h));
         if (drag.held) {
@@ -1242,8 +1295,11 @@ void menu_draw(ImDrawList* dl, float dt) {
         // and ellipsised instead of being allowed to run underneath the tabs.
         float tx = h0.x;
         float tyc = snapf(w0.y + S(7.f));
-        const float brand_right = nested ? s0x - S(12.f)
-                                         : s0x - S(13.f) - top_tabs_width() - S(10.f);
+        const float brand_right = nested
+                                      ? (show_search ? (s0x - S(12.f)) : (s1x - S(1.f)))
+                                      : (show_search
+                                             ? (s0x - S(13.f) - top_tabs_width() - S(10.f))
+                                             : (s1x - S(1.f) - top_tabs_width() - S(10.f)));
         float brand_avail = brand_right - tx;
         if (brand_avail > S(20.f)) {
             char logo[96], name[96], claim[160];
@@ -1269,8 +1325,9 @@ void menu_draw(ImDrawList* dl, float dt) {
         }
 
         if (!nested)
-            draw_top_tabs(dl, dt, alpha, u, s0x - S(9.f), w0.y + S(5.f), w0.y + hdr_h, st.tab);
-        draw_search_box(dl, dt, alpha, u, ImVec2(s0x, s0y), ImVec2(s1x, s0y + sh));
+            draw_top_tabs(dl, dt, alpha, u, tabs_right, w0.y + S(5.f), w0.y + hdr_h, st.tab);
+        if (show_search)
+            draw_search_box(dl, dt, alpha, u, ImVec2(s0x, s0y), ImVec2(s1x, s0y + sh));
     }
 
     // ------------------------------------------------------------ navigation
@@ -1437,6 +1494,7 @@ int     g_kbn = -1;
 
 void kb_collect() {
     g_kbn = 0;
+    if (g_clean_ui) return;   // clean UI has no feature pages
     for (int t = 0; t < 3; ++t) {
         const MPage* pages = kTops[t].pages;
         for (int pi = 0; pi < kTops[t].npages; ++pi) {
@@ -1489,6 +1547,11 @@ void keybinds_tick() {
 } // namespace
 
 void menu_tick(float dt) {
+    if (g_clean_ui) {
+        State& st = state_mut();
+        if (st.tab != TOP_Settings) { st.tab = TOP_Settings; st.sub = 0; }
+        if (st.sub < 0 || st.sub > 1) st.sub = 0;
+    }
     if (g_cfg_msg_t > 0.f) g_cfg_msg_t -= dt;
     if (g_preset_msg_t > 0.f) g_preset_msg_t -= dt;
     notify_tick(dt);

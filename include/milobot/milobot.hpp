@@ -205,6 +205,12 @@ void game_name(char* out, size_t n);
 // Renders one frame into the current back buffer. Called by the hooks.
 void frame();
 
+// Clean UI mode exposes only the settings tab (theme / ui settings and
+// settings) and hides the built-in feature tabs, sidebar groups and search.
+// Settings is always present in both modes. The clean build defaults to true.
+bool clean_ui();
+void set_clean_ui(bool enabled);
+
 // -----------------------------------------------------------------------------
 //  Option variables ("cvars")
 //  Menu rows bind to a cvar by name; values persist with the config file.
